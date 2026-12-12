@@ -1,6 +1,6 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:model_viewer_plus/model_viewer_plus.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 void main() => runApp(const MaterialApp(
@@ -12,19 +12,30 @@ class ParrotPage extends StatefulWidget {
   State<ParrotPage> createState() => _ParrotPageState();
 }
 
-class _ParrotPageState extends State<ParrotPage> {
+class _ParrotPageState extends State<ParrotPage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController ctrl;
   final stt = SpeechToText();
   final tts = FlutterTts();
   bool dancing = false;
+  bool speaking = false;
   bool listening = false;
   String heard = 'Mic dabao aur bolo';
 
   @override
   void initState() {
     super.initState();
+    ctrl = AnimationController(vsync: this, duration: const Duration(seconds: 4))
+      ..repeat();
     stt.initialize();
     tts.setPitch(1.8);
     tts.setSpeechRate(0.5);
+  }
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
   }
 
   Future<void> listen() async {
@@ -48,29 +59,28 @@ class _ParrotPageState extends State<ParrotPage> {
 
   Future<void> speak(String text) async {
     if (text.trim().isEmpty) return;
-    setState(() => dancing = true);
+    setState(() => speaking = true);
     await tts.setLanguage('hi-IN');
     await tts.awaitSpeakCompletion(true);
     await tts.speak(text);
-    setState(() => dancing = false);
+    setState(() => speaking = false);
   }
 
   @override
   Widget build(BuildContext context) {
+    final dance = dancing ? 1.0 : (speaking ? 0.4 : 0.0);
     return Scaffold(
       backgroundColor: const Color(0xFF0B3D2E),
       body: SafeArea(
         child: Column(
           children: [
             Expanded(
-              child: ModelViewer(
-                key: ValueKey(dancing),
-                src:
-                    'https://raw.githubusercontent.com/mrdoob/three.js/master/examples/models/gltf/Parrot.glb',
-                autoPlay: dancing,
-                autoRotate: dancing,
-                cameraControls: true,
-                backgroundColor: const Color(0xFF0B3D2E),
+              child: AnimatedBuilder(
+                animation: ctrl,
+                builder: (_, __) => CustomPaint(
+                  size: Size.infinite,
+                  painter: ParrotPainter(ctrl.value, speaking, dance),
+                ),
               ),
             ),
             Padding(
@@ -102,4 +112,235 @@ class _ParrotPageState extends State<ParrotPage> {
       ),
     );
   }
+}
+
+class ParrotPainter extends CustomPainter {
+  final double v;
+  final bool talking;
+  final double dance;
+  ParrotPainter(this.v, this.talking, this.dance);
+
+  double wave(int n) => math.sin(v * 2 * math.pi * n);
+
+  Paint _rg(Rect r, Color a, Color b) => Paint()
+    ..shader = RadialGradient(
+            center: const Alignment(-0.3, -0.5), radius: 0.95, colors: [a, b])
+        .createShader(r);
+
+  void _leaves(Canvas c, Size sz) {
+    const list = [
+      [0.1, 0.1, 0.6, 90.0],
+      [0.9, 0.15, -0.6, 100.0],
+      [0.05, 0.5, 0.3, 80.0],
+      [0.95, 0.55, -0.4, 90.0],
+      [0.2, 0.9, -0.5, 110.0],
+      [0.85, 0.92, 0.5, 100.0],
+    ];
+    for (final l in list) {
+      c.save();
+      c.translate(sz.width * l[0], sz.height * l[1]);
+      c.rotate(l[2]);
+      c.drawOval(
+          Rect.fromCenter(
+              center: Offset.zero, width: l[3] * 1.8, height: l[3] * 0.7),
+          Paint()..color = const Color(0xB31F6B2E));
+      c.restore();
+    }
+  }
+
+  void _wing(Canvas c, double side) {
+    c.save();
+    c.translate(side * 62, -215);
+    c.rotate(side * wave(16) * 0.22 * dance);
+    final p = Path()
+      ..moveTo(0, 0)
+      ..quadraticBezierTo(side * 48, 70, side * 18, 160)
+      ..quadraticBezierTo(-side * 10, 120, -side * 14, 30)
+      ..close();
+    c.drawPath(
+        p,
+        Paint()
+          ..shader = const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFF5CB83E), Color(0xFF2F6FD0)])
+              .createShader(const Rect.fromLTRB(-60, 0, 60, 160)));
+    c.restore();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // background
+    canvas.drawRect(
+        Offset.zero & size,
+        Paint()
+          ..shader = const RadialGradient(
+                  center: Alignment(0, -0.3),
+                  radius: 1.1,
+                  colors: [Color(0xFF2F7A3A), Color(0xFF0B3D2E)])
+              .createShader(Offset.zero & size));
+    _leaves(canvas, size);
+
+    final s = math.min(size.height / 580, size.width / 340);
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2 + 85 * s);
+    canvas.scale(s);
+
+    // branch
+    final bw = size.width / s / 2 + 20;
+    canvas.drawLine(
+        Offset(-bw, 20),
+        Offset(bw, 20),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 28
+          ..strokeCap = StrokeCap.round
+          ..shader = LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: const [Color(0xFF8B6B4A), Color(0xFF4E3624)])
+              .createShader(Rect.fromLTRB(-bw, 6, bw, 34)));
+
+    // parrot (bob + sway)
+    canvas.save();
+    canvas.translate(0, -wave(8).abs() * 14 * dance);
+    canvas.rotate(wave(4) * 0.08 * dance);
+
+    // tail
+    final tail = Path()
+      ..moveTo(-18, -60)
+      ..quadraticBezierTo(-45, 80, -30, 170)
+      ..quadraticBezierTo(-5, 185, 15, 165)
+      ..quadraticBezierTo(20, 60, 14, -60)
+      ..close();
+    canvas.drawPath(
+        tail,
+        Paint()
+          ..shader = const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                Color(0xFF4CAF50),
+                Color(0xFFE6D84A),
+                Color(0xFF2E7BD6)
+              ]).createShader(const Rect.fromLTRB(-45, -60, 20, 185)));
+
+    // body
+    final bodyRect = Rect.fromCenter(
+        center: const Offset(0, -150), width: 170, height: 240);
+    canvas.drawOval(
+        bodyRect, _rg(bodyRect, const Color(0xFF8BD450), const Color(0xFF2E8B2E)));
+
+    // chest
+    final chestRect =
+        Rect.fromCenter(center: const Offset(8, -170), width: 100, height: 124);
+    canvas.drawOval(
+        chestRect, _rg(chestRect, const Color(0xFFFFE066), const Color(0xFFF2A900)));
+    final scale = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..color = const Color(0x55C77C00);
+    for (int r = 0; r < 4; r++) {
+      for (int j = 0; j < 4; j++) {
+        final x = -30.0 + j * 20 + (r.isOdd ? 10 : 0);
+        final y = -215.0 + r * 25;
+        canvas.drawArc(Rect.fromCenter(center: Offset(x, y), width: 24, height: 18),
+            0, math.pi, false, scale);
+      }
+    }
+
+    // wings
+    _wing(canvas, -1);
+    _wing(canvas, 1);
+
+    // feet
+    final foot = Paint()..color = const Color(0xFF4A3F55);
+    for (final x in [-32.0, 32.0]) {
+      canvas.drawOval(
+          Rect.fromCenter(center: Offset(x, 2), width: 34, height: 16), foot);
+    }
+
+    // head (with tilt)
+    canvas.save();
+    canvas.translate(0, -250);
+    canvas.rotate(wave(4) * 0.1 * dance + (talking ? wave(12) * 0.05 : 0));
+    canvas.translate(0, 250);
+
+    final head = Rect.fromCircle(center: const Offset(0, -290), radius: 62);
+    canvas.drawOval(head, _rg(head, const Color(0xFF8BD450), const Color(0xFF3C9A35)));
+    canvas.drawArc(
+        head,
+        -math.pi * 0.92,
+        math.pi * 0.84,
+        false,
+        Paint()
+          ..shader = const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFF5BC0F0), Color(0xFF2E86D6)])
+              .createShader(head));
+
+    // cheeks
+    final cheek = Paint()..color = const Color(0xCCE8D84A);
+    canvas.drawOval(
+        Rect.fromCenter(center: const Offset(-36, -280), width: 40, height: 34), cheek);
+    canvas.drawOval(
+        Rect.fromCenter(center: const Offset(36, -280), width: 40, height: 34), cheek);
+
+    // eyes
+    final blink = (v > 0.93 && v < 0.96) ? 0.1 : 1.0;
+    for (final x in [-27.0, 27.0]) {
+      final eye = Rect.fromCenter(
+          center: Offset(x, -296), width: 34, height: 34 * blink);
+      canvas.drawOval(eye, Paint()..color = Colors.white);
+      canvas.drawOval(
+          eye,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3
+            ..color = const Color(0xFF3A6FCF));
+      if (blink > 0.5) {
+        canvas.drawCircle(Offset(x * 0.85, -294), 11, Paint()..color = const Color(0xFF6B3A1E));
+        canvas.drawCircle(Offset(x * 0.85, -294), 6, Paint()..color = Colors.black);
+        canvas.drawCircle(Offset(x * 0.85 - 3, -298), 3, Paint()..color = Colors.white);
+      }
+    }
+
+    // beak (opens while talking)
+    final talk = talking ? (0.5 + 0.5 * wave(12)).abs() : 0.0;
+    final off = talk * 20;
+    if (off > 3) {
+      canvas.drawOval(
+          Rect.fromCenter(
+              center: Offset(0, -250 + off / 2), width: 24, height: off + 4),
+          Paint()..color = const Color(0xFF8B2332));
+    }
+    canvas.drawOval(
+        Rect.fromCenter(center: Offset(0, -244 + off), width: 30, height: 14),
+        Paint()..color = const Color(0xFF3A3A3A));
+    final up = Path()
+      ..moveTo(-24, -282)
+      ..cubicTo(-30, -318, 30, -318, 24, -282)
+      ..cubicTo(22, -258, 8, -240, 0, -234)
+      ..cubicTo(-8, -240, -22, -258, -24, -282)
+      ..close();
+    canvas.drawPath(
+        up,
+        Paint()
+          ..shader = const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF7A7A7A), Color(0xFF1F1F1F)])
+              .createShader(const Rect.fromLTRB(-30, -318, 30, -234)));
+    final nostril = Paint()..color = const Color(0xFF111111);
+    canvas.drawOval(Rect.fromCenter(center: const Offset(-8, -288), width: 5, height: 8), nostril);
+    canvas.drawOval(Rect.fromCenter(center: const Offset(8, -288), width: 5, height: 8), nostril);
+
+    canvas.restore(); // head
+    canvas.restore(); // parrot
+    canvas.restore(); // scale
+  }
+
+  @override
+  bool shouldRepaint(covariant ParrotPainter old) => true;
 }
