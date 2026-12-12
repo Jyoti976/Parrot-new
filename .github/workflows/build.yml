@@ -16,10 +16,12 @@ jobs:
         with:
           channel: stable
       - run: flutter create --platforms=android --org com.parrot --project-name talking_parrot .
-      - name: Permissions
+            - name: Permissions
         run: |
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><queries><intent><action android:name="android.speech.RecognitionService"/></intent></queries><application#' $M
+          sed -i 's#<application#<application android:usesCleartextTraffic="true"#' $M
+         
       - run: flutter pub get
       - run: flutter build apk --debug
       - uses: actions/upload-artifact@v4
