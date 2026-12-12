@@ -47,27 +47,39 @@ class _ParrotPageState extends State<ParrotPage>
     setState(() => heard = 'Parrot soch raha hai...');
     String reply;
     try {
-      final res = await http.post(
-        Uri.parse('https://api.anthropic.com/v1/messages'),
-        headers: {
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-          'content-type': 'application/json',
-        },
-        body: jsonEncode({
-          'model': 'claude-haiku-5-5',
-          'max_tokens': 200,
-          'system':
-              'Tum ek pyara, mazedaar bolne wala tota (parrot) ho. Hindi mein 1 se 3 chhote vaakya mein jawab do. Kabhi kabhi "Mitthu mitthu" bolo. Emoji mat use karo.',
-          'messages': [
-            {'role': 'user', 'content': q}
-          ],
-        }),
-      );
-      final data = jsonDecode(utf8.decode(res.bodyBytes));
-      reply = data['content'][0]['text'];
+      if (apiKey.isEmpty) {
+        setState(() => heard = 'ERROR: API key app mein nahi hai');
+        return;
+      }
+      final res = await http
+          .post(
+            Uri.parse('https://api.openai.com/v1/chat/completions'),
+            headers: {
+              'Authorization': 'Bearer $apiKey',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'model': 'gpt-5.4-nano',
+              'messages': [
+                {
+                  'role': 'system',
+                  'content':
+                      'Tum ek pyara, mazedaar bolne wala tota (parrot) ho. Hindi mein 1 se 3 chhote vaakya mein jawab do. Kabhi kabhi "Mitthu mitthu" bolo. Emoji mat use karo.'
+                },
+                {'role': 'user', 'content': q}
+              ],
+            }),
+          )
+          .timeout(const Duration(seconds: 40));
+      final body = utf8.decode(res.bodyBytes);
+      if (res.statusCode != 200) {
+        setState(() => heard = 'ERROR ${res.statusCode}: $body');
+        return;
+      }
+      reply = jsonDecode(body)['choices'][0]['message']['content'];
     } catch (e) {
-      reply = 'Maaf karna, mujhe jawab nahi mila.';
+      setState(() => heard = 'ERROR: $e');
+      return;
     }
     setState(() => heard = reply);
     await speak(reply);
@@ -79,9 +91,19 @@ class _ParrotPageState extends State<ParrotPage>
       setState(() => listening = false);
       return;
     }
-    setState(() => listening = true);
+    setState(() {
+      listening = true;
+      heard = 'Boliye, main sun raha hoon...';
+    });
     await stt.listen(
       localeId: 'hi_IN',
+      listenFor: const Duration(seconds: 30),
+      pauseFor: const Duration(seconds: 4),
+      listenOptions: SpeechListenOptions(
+        partialResults: true,
+        cancelOnError: false,
+        listenMode: ListenMode.dictation,
+      ),
       onResult: (r) async {
         setState(() => heard = r.recognizedWords);
         if (r.finalResult) {
