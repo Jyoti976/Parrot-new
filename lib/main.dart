@@ -40,6 +40,37 @@ class _ParrotPageState extends State<ParrotPage>
     super.dispose();
   }
 
+    static const apiKey = String.fromEnvironment('API_KEY');
+
+  Future<void> answer(String q) async {
+    if (q.trim().isEmpty) return;
+    setState(() => heard = 'Parrot soch raha hai...');
+    String reply;
+    try {
+      final res = await http.post(
+        Uri.parse('https://api.anthropic.com/v1/messages'),
+        headers: {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
+        },
+        body: jsonEncode({
+          'model': 'claude-haiku-5-5',
+          'max_tokens': 200,
+          'system':
+              'Tum ek pyara, mazedaar bolne wala tota (parrot) ho. Hindi mein 1 se 3 chhote vaakya mein jawab do. Kabhi kabhi "Mitthu mitthu" bolo. Emoji mat use karo.',
+          'messages': [
+            {'role': 'user', 'content': q}
+          ],
+        }),
+      );
+      final data = jsonDecode(utf8.decode(res.bodyBytes));
+      reply = data['content'][0]['text'];
+    } catch (e) {
+      reply = 'Maaf karna, mujhe jawab nahi mila.';
+    }
+    setState(() => heard = reply);
+    await speak(reply);
   Future<void> listen() async {
     if (listening) {
       await stt.stop();
