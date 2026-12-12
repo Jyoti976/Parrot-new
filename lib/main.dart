@@ -83,8 +83,8 @@ class _ParrotPageState extends State<ParrotPage>
       onResult: (r) async {
         setState(() => heard = r.recognizedWords);
         if (r.finalResult) {
-          setState(() => listening = false);
-          await speak(r.recognizedWords);
+          setState(() => listening = false);          await answer(r.recognizedWords);          await answer(r.recognizedWords);
+         await answer(r.recognizedWords);
         }
       },
     );
