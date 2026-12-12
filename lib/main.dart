@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:http/http.dart' as http;
 import 'package:speech_to_text/speech_to_text.dart';
 
 void main() => runApp(const MaterialApp(
@@ -24,6 +24,8 @@ class _ParrotPageState extends State<ParrotPage>
   bool listening = false;
   String heard = 'Mic dabao aur bolo';
 
+  static const apiKey = String.fromEnvironment('API_KEY');
+
   @override
   void initState() {
     super.initState();
@@ -39,8 +41,6 @@ class _ParrotPageState extends State<ParrotPage>
     ctrl.dispose();
     super.dispose();
   }
-
-    static const apiKey = String.fromEnvironment('API_KEY');
 
   Future<void> answer(String q) async {
     if (q.trim().isEmpty) return;
@@ -71,6 +71,8 @@ class _ParrotPageState extends State<ParrotPage>
     }
     setState(() => heard = reply);
     await speak(reply);
+  }
+
   Future<void> listen() async {
     if (listening) {
       await stt.stop();
@@ -83,8 +85,8 @@ class _ParrotPageState extends State<ParrotPage>
       onResult: (r) async {
         setState(() => heard = r.recognizedWords);
         if (r.finalResult) {
-          setState(() => listening = false);          await answer(r.recognizedWords);          await answer(r.recognizedWords);
-         await answer(r.recognizedWords);
+          setState(() => listening = false);
+          await answer(r.recognizedWords);
         }
       },
     );
@@ -149,9 +151,9 @@ class _ParrotPageState extends State<ParrotPage>
 
 class ParrotPainter extends CustomPainter {
   final double v;
-  final bool talking;
+  final bool isTalking;
   final double dance;
-  ParrotPainter(this.v, this.talking, this.dance);
+  ParrotPainter(this.v, this.isTalking, this.dance);
 
   double wave(int n) => math.sin(v * 2 * math.pi * n);
 
@@ -203,7 +205,6 @@ class ParrotPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // background
     canvas.drawRect(
         Offset.zero & size,
         Paint()
@@ -219,7 +220,6 @@ class ParrotPainter extends CustomPainter {
     canvas.translate(size.width / 2, size.height / 2 + 85 * s);
     canvas.scale(s);
 
-    // branch
     final bw = size.width / s / 2 + 20;
     canvas.drawLine(
         Offset(-bw, 20),
@@ -234,12 +234,10 @@ class ParrotPainter extends CustomPainter {
                   colors: const [Color(0xFF8B6B4A), Color(0xFF4E3624)])
               .createShader(Rect.fromLTRB(-bw, 6, bw, 34)));
 
-    // parrot (bob + sway)
     canvas.save();
     canvas.translate(0, -wave(8).abs() * 14 * dance);
     canvas.rotate(wave(4) * 0.08 * dance);
 
-    // tail
     final tail = Path()
       ..moveTo(-18, -60)
       ..quadraticBezierTo(-45, 80, -30, 170)
@@ -258,18 +256,16 @@ class ParrotPainter extends CustomPainter {
                 Color(0xFF2E7BD6)
               ]).createShader(const Rect.fromLTRB(-45, -60, 20, 185)));
 
-    // body
     final bodyRect = Rect.fromCenter(
         center: const Offset(0, -150), width: 170, height: 240);
     canvas.drawOval(
         bodyRect, _rg(bodyRect, const Color(0xFF8BD450), const Color(0xFF2E8B2E)));
 
-    // chest
     final chestRect =
         Rect.fromCenter(center: const Offset(8, -170), width: 100, height: 124);
     canvas.drawOval(
         chestRect, _rg(chestRect, const Color(0xFFFFE066), const Color(0xFFF2A900)));
-    final scale = Paint()
+    final scalePaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.5
       ..color = const Color(0x55C77C00);
@@ -278,25 +274,22 @@ class ParrotPainter extends CustomPainter {
         final x = -30.0 + j * 20 + (r.isOdd ? 10 : 0);
         final y = -215.0 + r * 25;
         canvas.drawArc(Rect.fromCenter(center: Offset(x, y), width: 24, height: 18),
-            0, math.pi, false, scale);
+            0, math.pi, false, scalePaint);
       }
     }
 
-    // wings
     _wing(canvas, -1);
     _wing(canvas, 1);
 
-    // feet
     final foot = Paint()..color = const Color(0xFF4A3F55);
     for (final x in [-32.0, 32.0]) {
       canvas.drawOval(
           Rect.fromCenter(center: Offset(x, 2), width: 34, height: 16), foot);
     }
 
-    // head (with tilt)
     canvas.save();
     canvas.translate(0, -250);
-    canvas.rotate(wave(4) * 0.1 * dance + (talking ? wave(12) * 0.05 : 0));
+    canvas.rotate(wave(4) * 0.1 * dance + (isTalking ? wave(12) * 0.05 : 0.0));
     canvas.translate(0, 250);
 
     final head = Rect.fromCircle(center: const Offset(0, -290), radius: 62);
@@ -313,14 +306,12 @@ class ParrotPainter extends CustomPainter {
                   colors: [Color(0xFF5BC0F0), Color(0xFF2E86D6)])
               .createShader(head));
 
-    // cheeks
     final cheek = Paint()..color = const Color(0xCCE8D84A);
     canvas.drawOval(
         Rect.fromCenter(center: const Offset(-36, -280), width: 40, height: 34), cheek);
     canvas.drawOval(
         Rect.fromCenter(center: const Offset(36, -280), width: 40, height: 34), cheek);
 
-    // eyes
     final blink = (v > 0.93 && v < 0.96) ? 0.1 : 1.0;
     for (final x in [-27.0, 27.0]) {
       final eye = Rect.fromCenter(
@@ -339,9 +330,8 @@ class ParrotPainter extends CustomPainter {
       }
     }
 
-    // beak (opens while talking)
-    final talk = talking ? (0.5 + 0.5 * wave(12)).abs() : 0.0;
-    final off = talk * 20;
+    final mouth = isTalking ? (0.5 + 0.5 * wave(12)).abs() : 0.0;
+    final off = mouth * 20;
     if (off > 3) {
       canvas.drawOval(
           Rect.fromCenter(
@@ -369,9 +359,9 @@ class ParrotPainter extends CustomPainter {
     canvas.drawOval(Rect.fromCenter(center: const Offset(-8, -288), width: 5, height: 8), nostril);
     canvas.drawOval(Rect.fromCenter(center: const Offset(8, -288), width: 5, height: 8), nostril);
 
-    canvas.restore(); // head
-    canvas.restore(); // parrot
-    canvas.restore(); // scale
+    canvas.restore();
+    canvas.restore();
+    canvas.restore();
   }
 
   @override
