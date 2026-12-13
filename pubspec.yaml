@@ -1,16 +1,20 @@
 name: talking_parrot
-description: Talking parrot
+description: Talking parrot app
+publish_to: "none"
 version: 1.0.0+1
+
 environment:
   sdk: ">=3.0.0 <4.0.0"
+
 dependencies:
   flutter:
     sdk: flutter
+  video_player: ^2.8.0
   speech_to_text: ^7.0.0
-  flutter_tts: ^4.2.0
+  flutter_tts: ^4.0.2
   http: ^1.2.0
-  shared_preferences: ^2.2.0
-  audioplayers: ^6.0.0
-  file_picker: ^8.0.0
+
 flutter:
   uses-material-design: true
+  assets:
+    - assets/parrot.mp4
