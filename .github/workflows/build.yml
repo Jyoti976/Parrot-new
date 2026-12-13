@@ -48,7 +48,7 @@ jobs:
       - run: flutter pub get
 
       - name: APK banao
-        run: flutter build apk --debug --dart-define=OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
+        run: flutter build apk --debug --dart-define=OPENAI_API_KEY=${{ secrets.API_KEY }}
 
       - uses: actions/upload-artifact@v4
         with:
