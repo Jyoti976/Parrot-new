@@ -21,6 +21,18 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><queries><intent><action android:name="android.speech.RecognitionService"/></intent></queries><application#' $M
           sed -i 's#<application#<application android:usesCleartextTraffic="true"#' $M
+      - name: Fix compileSdk
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/init.gradle << 'EOF'
+          allprojects {
+              afterEvaluate { p ->
+                  if (p.hasProperty('android') && p.android.hasProperty('compileSdkVersion')) {
+                      p.android.compileSdkVersion 36
+                  }
+              }
+          }
+          EOF
       - run: flutter pub get
       - run: flutter build apk --debug --dart-define=API_KEY=${{ secrets.API_KEY }}
       - uses: actions/upload-artifact@v4
