@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'package:audioplayers/audioplayers.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 void main() => runApp(const MaterialApp(
@@ -19,9 +22,15 @@ class _ParrotPageState extends State<ParrotPage>
   late final AnimationController ctrl;
   final stt = SpeechToText();
   final tts = FlutterTts();
+  final audio = AudioPlayer();
+  final sw = Stopwatch()..start();
+  final List<int> taps = [];
   bool dancing = false;
   bool speaking = false;
   bool listening = false;
+  bool musicOn = false;
+  double bpm = 100;
+  String songName = 'Gaana chuno';
   String heard = 'Mic dabao aur bolo';
 
   static const apiKey = String.fromEnvironment('API_KEY');
@@ -39,7 +48,36 @@ class _ParrotPageState extends State<ParrotPage>
   @override
   void dispose() {
     ctrl.dispose();
+    audio.dispose();
     super.dispose();
+  }
+
+  Future<void> pickSong() async {
+    if (musicOn) {
+      await audio.stop();
+      setState(() => musicOn = false);
+      return;
+    }
+    final r = await FilePicker.platform.pickFiles(type: FileType.audio);
+    if (r == null || r.files.single.path == null) return;
+    final path = r.files.single.path!;
+    setState(() {
+      songName = r.files.single.name;
+      musicOn = true;
+    });
+    await audio.setReleaseMode(ReleaseMode.loop);
+    await audio.play(DeviceFileSource(path));
+  }
+
+  void tapTempo() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (taps.isNotEmpty && now - taps.last > 2000) taps.clear();
+    taps.add(now);
+    if (taps.length > 8) taps.removeAt(0);
+    if (taps.length >= 3) {
+      final avg = (taps.last - taps.first) / (taps.length - 1);
+      setState(() => bpm = (60000 / avg).clamp(60.0, 180.0).toDouble());
+    }
   }
 
   Future<void> answer(String q) async {
@@ -51,6 +89,22 @@ class _ParrotPageState extends State<ParrotPage>
         setState(() => heard = 'ERROR: API key app mein nahi hai');
         return;
       }
+      final prefs = await SharedPreferences.getInstance();
+      final facts = List<String>.from(prefs.getStringList('facts') ?? <String>[]);
+      final List<Map<String, dynamic>> hist =
+          (jsonDecode(prefs.getString('history') ?? '[]') as List)
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+      final system = 'Tum ek pyara, mazedaar bolne wala tota (parrot) ho. '
+          'Hindi mein 1 se 3 chhote vaakya mein jawab do. Kabhi kabhi "Mitthu mitthu" bolo. Emoji mat use karo. '
+          'Tumhari yaad ki hui baatein: ${facts.isEmpty ? "abhi kuch nahi" : facts.join("; ")}. '
+          'Agar bolne wale ka naam tumhe nahi pata, to pyaar se poochh lo. '
+          'Agar user apna naam ya koi nayi zaroori baat bataye (pasand, parivaar, kaam), to jawab ke baad nayi line par "YAAD: <chhoti baat>" likho. Warna YAAD mat likho.';
+      final List<Map<String, dynamic>> msgs = [
+        {'role': 'system', 'content': system},
+        ...hist.skip(hist.length > 12 ? hist.length - 12 : 0),
+        {'role': 'user', 'content': q},
+      ];
       final res = await http
           .post(
             Uri.parse('https://api.openai.com/v1/chat/completions'),
@@ -58,17 +112,7 @@ class _ParrotPageState extends State<ParrotPage>
               'Authorization': 'Bearer $apiKey',
               'Content-Type': 'application/json',
             },
-            body: jsonEncode({
-              'model': 'gpt-5.4-nano',
-              'messages': [
-                {
-                  'role': 'system',
-                  'content':
-                      'Tum ek pyara, mazedaar bolne wala tota (parrot) ho. Hindi mein 1 se 3 chhote vaakya mein jawab do. Kabhi kabhi "Mitthu mitthu" bolo. Emoji mat use karo.'
-                },
-                {'role': 'user', 'content': q}
-              ],
-            }),
+            body: jsonEncode({'model': 'gpt-5.4-nano', 'messages': msgs}),
           )
           .timeout(const Duration(seconds: 40));
       final body = utf8.decode(res.bodyBytes);
@@ -76,7 +120,26 @@ class _ParrotPageState extends State<ParrotPage>
         setState(() => heard = 'ERROR ${res.statusCode}: $body');
         return;
       }
-      reply = jsonDecode(body)['choices'][0]['message']['content'];
+      final raw =
+          jsonDecode(body)['choices'][0]['message']['content'] as String;
+      final keep = <String>[];
+      for (final line in raw.split('\n')) {
+        final t = line.trim();
+        if (t.startsWith('YAAD:')) {
+          final f = t.substring(5).trim();
+          if (f.isNotEmpty && !facts.contains(f)) facts.add(f);
+        } else {
+          keep.add(line);
+        }
+      }
+      reply = keep.join('\n').trim();
+      if (reply.isEmpty) reply = 'Mitthu mitthu!';
+      hist.add({'role': 'user', 'content': q});
+      hist.add({'role': 'assistant', 'content': reply});
+      final trimmed = hist.length > 20 ? hist.sublist(hist.length - 20) : hist;
+      await prefs.setString('history', jsonEncode(trimmed));
+      await prefs.setStringList(
+          'facts', facts.length > 30 ? facts.sublist(facts.length - 30) : facts);
     } catch (e) {
       setState(() => heard = 'ERROR: $e');
       return;
@@ -125,7 +188,7 @@ class _ParrotPageState extends State<ParrotPage>
 
   @override
   Widget build(BuildContext context) {
-    final dance = dancing ? 1.0 : (speaking ? 0.4 : 0.0);
+    final dance = (dancing || musicOn) ? 1.0 : (speaking ? 0.4 : 0.0);
     return Scaffold(
       backgroundColor: const Color(0xFF0B3D2E),
       body: SafeArea(
@@ -134,32 +197,60 @@ class _ParrotPageState extends State<ParrotPage>
             Expanded(
               child: AnimatedBuilder(
                 animation: ctrl,
-                builder: (_, __) => CustomPaint(
-                  size: Size.infinite,
-                  painter: ParrotPainter(ctrl.value, speaking, dance),
-                ),
+                builder: (_, __) {
+                  final beatPos = sw.elapsedMilliseconds / 1000 * bpm / 60;
+                  return CustomPaint(
+                    size: Size.infinite,
+                    painter: ParrotPainter(
+                        ctrl.value, speaking, dance, beatPos, musicOn),
+                  );
+                },
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Text(heard,
                   textAlign: TextAlign.center,
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontSize: 18)),
             ),
+            Text('$songName   |   BPM ${bpm.round()}',
+                style: const TextStyle(color: Colors.white70, fontSize: 13)),
+            Slider(
+              min: 60,
+              max: 180,
+              value: bpm,
+              onChanged: (x) => setState(() => bpm = x),
+            ),
             Padding(
-              padding: const EdgeInsets.only(bottom: 24),
+              padding: const EdgeInsets.only(bottom: 20),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  FloatingActionButton.small(
+                    heroTag: null,
+                    onPressed: tapTempo,
+                    child: const Icon(Icons.touch_app),
+                  ),
+                  const SizedBox(width: 14),
+                  FloatingActionButton(
+                    heroTag: null,
+                    onPressed: pickSong,
+                    child: Icon(musicOn ? Icons.stop : Icons.library_music),
+                  ),
+                  const SizedBox(width: 14),
                   FloatingActionButton.large(
+                    heroTag: null,
                     onPressed: listen,
                     backgroundColor: listening ? Colors.red : Colors.orange,
                     child: Icon(listening ? Icons.stop : Icons.mic),
                   ),
-                  const SizedBox(width: 24),
+                  const SizedBox(width: 14),
                   FloatingActionButton(
+                    heroTag: null,
                     onPressed: () => setState(() => dancing = !dancing),
-                    child: const Icon(Icons.music_note),
+                    child: const Icon(Icons.directions_run),
                   ),
                 ],
               ),
@@ -175,9 +266,15 @@ class ParrotPainter extends CustomPainter {
   final double v;
   final bool isTalking;
   final double dance;
-  ParrotPainter(this.v, this.isTalking, this.dance);
+  final double beatPos;
+  final bool music;
+  ParrotPainter(this.v, this.isTalking, this.dance, this.beatPos, this.music);
 
   double wave(int n) => math.sin(v * 2 * math.pi * n);
+  double get phase => beatPos - beatPos.floorToDouble();
+  double bob() => music ? math.sin(math.pi * phase).abs() : wave(8).abs();
+  double sway() => music ? math.sin(math.pi * beatPos) : wave(4);
+  double flap() => music ? math.sin(4 * math.pi * beatPos) : wave(16);
 
   Paint _rg(Rect r, Color a, Color b) => Paint()
     ..shader = RadialGradient(
@@ -208,7 +305,7 @@ class ParrotPainter extends CustomPainter {
   void _wing(Canvas c, double side) {
     c.save();
     c.translate(side * 62, -215);
-    c.rotate(side * wave(16) * 0.22 * dance);
+    c.rotate(side * flap() * 0.22 * dance);
     final p = Path()
       ..moveTo(0, 0)
       ..quadraticBezierTo(side * 48, 70, side * 18, 160)
@@ -257,8 +354,8 @@ class ParrotPainter extends CustomPainter {
               .createShader(Rect.fromLTRB(-bw, 6, bw, 34)));
 
     canvas.save();
-    canvas.translate(0, -wave(8).abs() * 14 * dance);
-    canvas.rotate(wave(4) * 0.08 * dance);
+    canvas.translate(0, -bob() * 14 * dance);
+    canvas.rotate(sway() * 0.08 * dance);
 
     final tail = Path()
       ..moveTo(-18, -60)
@@ -311,7 +408,7 @@ class ParrotPainter extends CustomPainter {
 
     canvas.save();
     canvas.translate(0, -250);
-    canvas.rotate(wave(4) * 0.1 * dance + (isTalking ? wave(12) * 0.05 : 0.0));
+    canvas.rotate(sway() * 0.1 * dance + (isTalking ? wave(12) * 0.05 : 0.0));
     canvas.translate(0, 250);
 
     final head = Rect.fromCircle(center: const Offset(0, -290), radius: 62);
